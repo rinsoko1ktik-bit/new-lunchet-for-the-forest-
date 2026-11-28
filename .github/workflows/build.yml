@@ -1,0 +1,53 @@
+name: Build The Forest APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: "رابط مصدر Winlator (اتركه فاضي إذا رفعت مصدر Winlator كامل في هذا الـ Repository)"
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;24.0.8215888" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Prepare Winlator source
+        run: |
+          if [ -n "${{ inputs.source_repo }}" ]; then
+            git lfs install
+            git clone --depth 1 "${{ inputs.source_repo }}" src
+            (cd src && git submodule update --init --recursive || true; git lfs pull || true)
+            echo "SRC=src" >> "$GITHUB_ENV"
+          else
+            echo "SRC=." >> "$GITHUB_ENV"
+          fi
+
+      - name: Apply The Forest patch
+        run: python3 patch.py "$SRC"
+
+      - name: Build APK
+        working-directory: ${{ env.SRC }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheForest-APK
+          path: ${{ env.SRC }}/app/build/outputs/apk/debug/*.apk
+          
